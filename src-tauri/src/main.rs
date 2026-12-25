@@ -138,7 +138,12 @@ async fn play(app: AppHandle, version: String, nick: String, ram: u64, dir: Stri
         status(&app, "Нет VC++ Redistributable: если игра не стартует, установите его", 0);
     }
     // Скины необязательны: без сервера игра всё равно запустится
-    let skins = register(&app, &c, &nick).await;
+        // authlib-injector роняет игру, если сервер не отвечает: проверяем заранее
+    let skins = match register(&app, &c, &nick).await {
+        Ok(()) => c.get(API).header("user-agent", "Mozilla/5.0 Java/21").send().await
+            .and_then(|r| r.error_for_status()).map(|_| ()).map_err(e),
+        Err(x) => Err(x),
+    };
 
     status(&app, "Читаю описание версии", 5);
     let man = cached(&c, MANIFEST, root.join("meta/manifest.json")).await?;
