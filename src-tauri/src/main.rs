@@ -2,7 +2,7 @@
 use futures_util::{stream, StreamExt, TryStreamExt};
 use serde_json::{json, Value};
 use sha2::Digest;
-use std::{fs, path::{Path, PathBuf}, process::Command, time::Duration};
+use std::{fs, io::Write, path::{Path, PathBuf}, process::Command, time::Duration};
 use tauri::{AppHandle, Emitter, Manager};
 
 const API: &str = "https://skins.example.workers.dev"; // ваш Worker
@@ -62,9 +62,7 @@ async fn java(a: &AppHandle, c: &reqwest::Client, root: &Path, major: u64) -> R<
     let major = if major == 16 { 17 } else { major };
     let dir = root.join(format!("java/{major}"));
     let find = || fs::read_dir(&dir).ok()?.flatten().map(|d| d.path().join("bin/javaw.exe")).find(|p| p.exists());
-    if let Some(j) = find() {
-        if Command::new(&j).arg("-version").status().map(|x| x.success()).unwrap_or(false) { return Ok(j); }
-    }
+    if let Some(j) = find() { if ok_java(&j, major) { return Ok(j); } }
     status(a, &format!("Скачиваю Java {major}"), 10);
     let v = get_json(c, &format!("https://api.adoptium.net/v3/assets/latest/{major}/hotspot?architecture=x64&image_type=jre&os=windows&vendor=eclipse")).await?;
     let p = &v[0]["binary"]["package"];
@@ -73,7 +71,7 @@ async fn java(a: &AppHandle, c: &reqwest::Client, root: &Path, major: u64) -> R<
     status(a, "Распаковываю Java", 20);
     let _ = fs::remove_dir_all(&dir);
     zip::ZipArchive::new(fs::File::open(zip_path).map_err(e)?).map_err(e)?.extract(&dir).map_err(e)?;
-    find().ok_or("Java не распаковалась".into())
+    find().filter(|j| ok_java(j, major)).ok_or("Java повреждена или не 64-bit".into())
 }
 
 fn allowed(lib: &Value) -> bool {
@@ -235,6 +233,9 @@ async fn play(app: AppHandle, version: String, nick: String, ram: u64, dir: Stri
     // одинаковые ассеты нельзя качать параллельно в один файл
     jobs.sort_by(|a, b| a.1.cmp(&b.1));
     jobs.dedup_by(|a, b| a.1 == b.1);
+    // не возвращать оригинал поверх установленного фикса
+    let fixed = fs::read_to_string(root.join("fixed.txt")).unwrap_or_default();
+    jobs.retain(|j| !(j.1.exists() && fixed.lines().any(|l| Path::new(l) == j.1)));
     let total = jobs.len();
     let mut done = 0;
     let mut work = stream::iter(jobs).map(|(u, p, h)| fetch(c.clone(), u, p, h)).buffer_unordered(6);
@@ -284,16 +285,120 @@ async fn play(app: AppHandle, version: String, nick: String, ram: u64, dir: Stri
         Some(old) => args.extend(old.split_whitespace().map(&sub)),
         None => args.extend(arr(&v["arguments"]["game"]).iter().filter_map(|x| x.as_str()).map(&sub)),
     }
-    let log = fs::File::create(game.join("launcher.log")).map_err(e)?;
-    Command::new(javaw).args(args).current_dir(&game).stdout(log.try_clone().map_err(e)?).stderr(log).spawn().map_err(e)?;
-    status(&app, if skins.is_ok() { "Игра запущена" } else { "Игра запущена без скинов" }, 100);
+    if let Some(p) = cp.iter().find(|p| !p.is_file()) { return Err(format!("Нет файла в classpath: {}", p.display())); }
+    let path = game.join("latest-game.log");
+    let mut log = fs::File::create(&path).map_err(e)?;
+    writeln!(log, "[Ember] {version}, Java {jmaj}: {}, -Xmx{ram}M", javaw.display()).map_err(e)?;
+    let mut child = Command::new(javaw).args(args).current_dir(&game)
+        .stdout(log.try_clone().map_err(e)?).stderr(log).spawn().map_err(|x| format!("Java не запустилась: {x}"))?;
+    status(&app, "Проверяю запуск (15 секунд)", 100);
+    for _ in 0..30 {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        if let Some(st) = child.try_wait().map_err(e)? { return Err(crash(st.code(), &path)); }
+    }
+    status(&app, if skins.is_ok() { "Игра работает" } else { "Игра работает (без скинов)" }, 100);
+    std::thread::spawn(move || {
+        if let Ok(st) = child.wait() {
+            if !st.success() { status(&app, &crash(st.code(), &path), 0); }
+        }
+    });
+    Ok(())
+}
+
+fn tail(path: &Path) -> String {
+    let d = fs::read(path).unwrap_or_default();
+    String::from_utf8_lossy(&d[d.len().saturating_sub(12000)..]).into_owned()
+}
+fn crash(code: Option<i32>, path: &Path) -> String {
+    let log = tail(path);
+    let known = [("UnsupportedClassVersionError", "неподходящая версия Java"), ("Could not reserve", "не хватает памяти, уменьшите ползунок"),
+        ("OutOfMemoryError", "не хватило памяти"), ("GLFW error", "видеодрайвер или OpenGL: обновите драйвер"),
+        ("Pixel format not accelerated", "видеодрайвер не поддерживает OpenGL"), ("Incompatible mod", "несовместимые моды"),
+        ("UnsatisfiedLinkError", "не загрузилась native-библиотека"), ("ClassNotFoundException", "повреждён classpath"),
+        ("Unrecognized VM option", "неверный аргумент Java")];
+    let why = known.iter().find(|k| log.contains(k.0)).map(|k| k.1.to_string())
+        .or_else(|| log.lines().rev().find(|l| l.contains("Exception") || l.contains("Error")).map(|l| l.chars().take(160).collect()))
+        .unwrap_or_else(|| "причина не найдена, откройте «Логи»".into());
+    format!("Игра закрылась, код {}: {why}", code.map_or("?".into(), |c| c.to_string()))
+}
+fn ok_java(p: &Path, major: u64) -> bool {
+    let Ok(o) = Command::new(p).args(["-XshowSettings:properties", "-version"]).output() else { return false };
+    let t = String::from_utf8_lossy(&o.stderr);
+    let v = if major == 8 { "1.8".to_string() } else { major.to_string() };
+    o.status.success() && t.contains("sun.arch.data.model = 64") && t.contains(&format!("java.specification.version = {v}"))
+}
+fn root_of(app: &AppHandle, dir: &str) -> R<PathBuf> {
+    if dir.is_empty() { app.path().app_data_dir().map_err(e) } else { Ok(PathBuf::from(dir)) }
+}
+#[tauri::command]
+fn logs(app: AppHandle, version: String, dir: String) -> R<String> {
+    Ok(tail(&root_of(&app, &dir)?.join("instances").join(version).join("latest-game.log")))
+}
+#[tauri::command]
+fn open_dir(app: AppHandle, version: String, dir: String) -> R<()> {
+    let p = root_of(&app, &dir)?.join("instances").join(version);
+    fs::create_dir_all(&p).map_err(e)?;
+    Command::new("explorer").arg(p).spawn().map_err(e)?;
+    Ok(())
+}
+
+const CONTENT: &str = "https://raw.githubusercontent.com/r1tr1ggg-maker/ember-launcher/main/content/";
+/// Манифест и список файлов, которые надо установить. Разрешены только безопасные папки.
+async fn pending(app: &AppHandle, dir: &str) -> R<(Value, Vec<(Value, PathBuf)>)> {
+    let m = get_json(&http(), &format!("{CONTENT}manifest.json")).await?;
+    let mut list = vec![];
+    for f in arr(&m["files"]) {
+        let (mc, path) = (s(&f["minecraft"]), s(&f["path"]));
+        let safe = |p: &str| !p.contains(['\\', ':']) && p.split('/').all(|x| !x.is_empty() && x != "." && x != "..");
+        let top = path.split('/').next().unwrap_or_default();
+        if !safe(&mc) || mc.contains('/') || !safe(&path) || !["mods", "config", "resourcepacks", "fixes"].contains(&top)
+            || !s(&f["url"]).starts_with(CONTENT) { return Err(format!("Недопустимый файл в манифесте: {path}")); }
+        let dest = root_of(app, dir)?.join("instances").join(mc).join(path);
+        let need = match fs::read(&dest) {
+            Ok(d) => f["overwrite"] == true && !matches(&d, &s(&f["sha256"])),
+            Err(_) => true,
+        };
+        if need { list.push((f, dest)); }
+    }
+    Ok((m, list))
+}
+#[tauri::command]
+async fn check_fixes(app: AppHandle, dir: String) -> R<Value> {
+    let (m, list) = pending(&app, &dir).await?;
+    Ok(json!({"count": list.len(), "version": m["version"], "mandatory": m["mandatory"], "changelog": m["changelog"]}))
+}
+#[tauri::command]
+async fn apply_fixes(app: AppHandle, dir: String) -> R<()> {
+    let (m, list) = pending(&app, &dir).await?;
+    let root = root_of(&app, &dir)?;
+    let (c, mut ready) = (http(), vec![]);
+    // сначала всё скачать и проверить, потом заменять
+    for (i, (f, dest)) in list.into_iter().enumerate() {
+        status(&app, &format!("Скачиваю фикс {}", i + 1), 50);
+        let tmp = root.join(".tmp").join(format!("{i}"));
+        fetch(c.clone(), s(&f["url"]), tmp.clone(), s(&f["sha256"])).await?;
+        ready.push((tmp, dest));
+    }
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(e)?.as_secs();
+    for (tmp, dest) in ready {
+        if dest.exists() {
+            let old = root.join(format!("backups/{stamp}")).join(dest.strip_prefix(&root).map_err(e)?);
+            fs::create_dir_all(old.parent().ok_or("bad path")?).map_err(e)?;
+            fs::copy(&dest, old).map_err(e)?;
+        }
+        fs::create_dir_all(dest.parent().ok_or("bad path")?).map_err(e)?;
+        let mut done = fs::OpenOptions::new().create(true).append(true).open(root.join("fixed.txt")).map_err(e)?;
+        writeln!(done, "{}", dest.display()).map_err(e)?;
+        fs::rename(tmp, dest).map_err(|x| format!("Закройте игру и повторите: {x}"))?;
+    }
+    status(&app, &format!("Обновлено до {}", s(&m["version"])), 100);
     Ok(())
 }
 
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![versions, auto_ram, play, upload])
+        .invoke_handler(tauri::generate_handler![versions, auto_ram, play, upload, logs, open_dir, check_fixes, apply_fixes])
         .run(tauri::generate_context!())
         .expect("tauri");
 }

@@ -13,6 +13,7 @@ progress{width:100%;height:6px;appearance:none}progress::-webkit-progress-bar{ba
 </style>
 <button id="upd" hidden>Обновить</button>
 <h1>Ember</h1>
+<div id="fix" hidden style="border:2px solid var(--o);padding:10px"><div id="notes" style="white-space:pre-line"></div><button id="apply">Обновить</button></div>
 <label>Версия<select id="version"></select></label>
 <label>Ник<input id="nick" maxlength="16"></label>
 <label><span>Память: <b id="mb"></b> МБ</span><input id="ram" type="range" min="1024" max="8192" step="512"></label>
@@ -21,6 +22,8 @@ progress{width:100%;height:6px;appearance:none}progress::-webkit-progress-bar{ba
 <label>Плащ (PNG 64×32)<input type="file" id="cape" accept="image/png"></label>
 <button id="play">Играть</button>
 <progress id="bar" max="100" value="0"></progress><div id="st" role="status"></div>
+<button id="showlog">Логи</button><button id="folder">Открыть папку игры</button>
+<pre id="log" hidden style="max-height:240px;overflow:auto;white-space:pre-wrap;user-select:text"></pre>
 <script>
 const {invoke}=window.__TAURI__.core, $=id=>document.getElementById(id), say=t=>$('st').textContent=t;
 window.__TAURI__.event.listen('progress',({payload:p})=>{say(p.text);$('bar').value=p.pct});
@@ -53,4 +56,15 @@ window.__TAURI__.updater.check().then(u=>{
     })}catch(e){say('Обновление не установлено: '+e);$('upd').disabled=false}
   };
 }).catch(()=>{});
+const where=()=>({version:$('version').value,dir:$('dir').value});
+$('showlog').onclick=async()=>{$('log').hidden=false;$('log').textContent=await invoke('logs',where())||'Лог пуст'};
+$('folder').onclick=()=>invoke('open_dir',where()).catch(say);
+async function check(){
+  try{const r=await invoke('check_fixes',{dir:$('dir').value});
+    $('fix').hidden=!r.count;$('play').disabled=!!(r.count&&r.mandatory);
+    $('notes').textContent=`Фиксы ${r.version}${r.mandatory?' (обязательные)':''}\n• ${(r.changelog||[]).join('\n• ')}`;
+  }catch(e){console.warn(e)}
+}
+$('apply').onclick=async()=>{$('apply').disabled=true;try{await invoke('apply_fixes',{dir:$('dir').value});await check()}catch(e){say('Ошибка: '+e)}$('apply').disabled=false};
+$('dir').addEventListener('change',check);check();
 </script></html>
