@@ -5,7 +5,7 @@ use sha2::Digest;
 use std::{fs, io::Write, path::{Path, PathBuf}, process::Command, time::Duration};
 use tauri::{AppHandle, Emitter, Manager};
 
-const API: &str = "https://sweet-moon-a832.r1tr1ggg.workers.dev/"; // ваш Worker
+const API: &str = "https://sweet-moon-a832.r1tr1ggg.workers.dev"; // ваш Worker
 const MANIFEST: &str = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
 type R<T> = Result<T, String>;
 fn e<E: ToString>(x: E) -> String { x.to_string() }
