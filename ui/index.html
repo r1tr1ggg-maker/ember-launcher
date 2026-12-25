@@ -26,8 +26,8 @@ progress{width:100%;height:5px;appearance:none}progress::-webkit-progress-bar{ba
 <label>Ник<input id="nick" maxlength="16"></label>
 <label><span>Память: <b id="mb"></b> МБ</span><input id="ram" type="range" min="1024" max="8192" step="512"></label>
 <label>Папка игры<input id="dir" placeholder="по умолчанию"></label>
-<label>Скин (PNG 64×64)<input type="file" id="skin" accept="image/png"></label>
-<label>Плащ (PNG 64×32)<input type="file" id="cape" accept="image/png"></label>
+<label>Скин (PNG 64×64)<button type="button" id="skinBtn">Выбрать файл</button><input type="file" id="skin" accept="image/png" hidden></label>
+<label>Плащ (PNG 64×32)<button type="button" id="capeBtn">Выбрать файл</button><input type="file" id="cape" accept="image/png" hidden></label>
 <button id="play">Играть</button>
 <progress id="bar" max="100" value="0"></progress><div id="st" role="status"></div>
 <button id="showlog">Логи</button><button id="folder">Открыть папку игры</button>
@@ -49,11 +49,29 @@ $('play').onclick=async()=>{
   catch(e){say('Ошибка: '+e)}
   $('play').disabled=false;
 };
-for(const kind of ['skin','cape'])$(kind).onchange=async()=>{
-  const f=$(kind).files[0];if(!f)return;
-  try{await invoke('upload',{nick:$('nick').value,kind,data:[...new Uint8Array(await f.arrayBuffer())]});say('Загружено')}
-  catch(e){say('Не загружено: '+e)}
-};
+// выбор хранится в localStorage и переживает обновления лаунчера
+const saved=k=>{try{return JSON.parse(localStorage['tex_'+k])}catch{return null}};
+const keep=(k,v)=>{try{localStorage['tex_'+k]=JSON.stringify(v)}catch(e){say('Не удалось запомнить файл')}};
+const show=k=>{const s=saved(k);if(s){$(k+'Btn').textContent=(s.sent?'✓ ':'⚠ ')+s.name;$(k+'Btn').style.overflow='hidden';$(k+'Btn').title=s.name}};
+async function send(k){
+  const s=saved(k),nick=$('nick').value;if(!s||s.sent===nick)return;
+  try{await invoke('upload',{nick,kind:k,data:s.data});keep(k,{...s,sent:nick});say('Загружено')}
+  catch(e){keep(k,{...s,sent:''});say('Файл сохранён, но не отправлен: '+e)}
+  show(k);
+}
+for(const k of ['skin','cape']){
+  show(k);
+  $(k+'Btn').onclick=()=>$(k).click();
+  $(k).onchange=async()=>{
+    const f=$(k).files[0];if(!f)return;
+    if(f.size>65536){say('Файл больше 64 КБ');return}
+    keep(k,{name:f.name,data:[...new Uint8Array(await f.arrayBuffer())],sent:''});
+    $(k).value='';show(k);await send(k);
+  };
+}
+// неотправленные файлы повторяются перед запуском игры
+const start=$('play').onclick;
+$('play').onclick=async()=>{$('play').disabled=true;await send('skin');await send('cape');await start()};
 window.__TAURI__.updater.check().then(u=>{
   if(!u)return;$('upd').hidden=false;$('upd').textContent='Обновить до '+u.version;
   $('upd').onclick=async()=>{
