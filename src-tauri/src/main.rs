@@ -283,7 +283,10 @@ async fn play(app: AppHandle, version: String, nick: String, ram: u64, dir: Stri
     } else {
         args.extend(["-XX:+UseG1GC".into(), "-XX:MaxGCPauseMillis=50".into()]);
     }
-    if let Some(p) = agent { args.push(format!("-javaagent:{}={API}", p.display())); }
+    if let Some(p) = agent {
+        args.push("-Dhttp.agent=Mozilla/5.0".into());
+        args.push(format!("-javaagent:{}={API}", p.display()));
+    }
     args.extend(log_arg);
     // условные (объектные) аргументы пропускаются намеренно
     let mut jvm = arr(&v["arguments"]["jvm"]);
