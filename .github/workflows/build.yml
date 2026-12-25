@@ -25,6 +25,35 @@ jobs:
           $sig = (Get-Content "$dir/*-setup.exe.sig" -Raw).Trim()
           $url = "https://github.com/${{ github.repository }}/releases/download/v$v/Ember-setup.exe"
           @{ version = $v; platforms = @{ "windows-x86_64" = @{ url = $url; signature = $sig } } } | ConvertTo-Json -Depth 5 | Set-Content latest.json
+          gh release create "v$v" Ember-setup.exe latest.json --latest --title "Ember $v" --notes "Обновление"
+        env:
+          GH_TOKEN: ${{ github.token }}ame: installer
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm install
+      - run: npx tauri icon logo.png
+      - run: |
+          @{ version = "0.1.${{ github.run_number }}" } | ConvertTo-Json | Set-Content ver.conf.json
+          npx tauri build --config ver.conf.json
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      - run: |
+          $v = "0.1.${{ github.run_number }}"
+          $dir = "src-tauri/target/release/bundle/nsis"
+          Copy-Item "$dir/*-setup.exe" Ember-setup.exe
+          $sig = (Get-Content "$dir/*-setup.exe.sig" -Raw).Trim()
+          $url = "https://github.com/${{ github.repository }}/releases/download/v$v/Ember-setup.exe"
+          @{ version = $v; platforms = @{ "windows-x86_64" = @{ url = $url; signature = $sig } } } | ConvertTo-Json -Depth 5 | Set-Content latest.json
           gh release create "v$v" Ember-setup.exe latest.json --title "Ember $v" --notes "Обновление"
         env:
           GH_TOKEN: ${{ github.token }}
