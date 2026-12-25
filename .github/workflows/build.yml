@@ -1,17 +1,20 @@
 name: installer
 on: workflow_dispatch
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 20 }
+        with: { node-version: 22 }
       - uses: dtolnay/rust-toolchain@stable
       - run: npm install
       - run: npx tauri icon logo.png
       - run: npx tauri build --config test.conf.json
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Ember-setup
-          path: src-tauri/target/release/bundle/nsis/*.exe
+      - run: |
+          Copy-Item src-tauri/target/release/bundle/nsis/*.exe Ember-setup.exe
+          gh release create "v0.1.${{ github.run_number }}" Ember-setup.exe --title "Ember" --notes "Установщик Ember"
+        env:
+          GH_TOKEN: ${{ github.token }}
