@@ -252,7 +252,16 @@ async fn play(app: AppHandle, version: String, nick: String, ram: u64, dir: Stri
             std::io::copy(&mut f, &mut fs::File::create(natives.join(base)).map_err(e)?).map_err(e)?;
         }
     }
-
+    // одна версия на библиотеку: Fabric идёт после ванильных и выигрывает
+    let mut seen = std::collections::HashSet::new();
+    cp.reverse();
+    cp.retain(|p| {
+        let ver = p.parent().and_then(|d| d.file_name()).map(|v| v.to_string_lossy().into_owned()).unwrap_or_default();
+        let name = p.file_name().map(|f| f.to_string_lossy().replace(&ver, "")).unwrap_or_default();
+        seen.insert((p.parent().and_then(|d| d.parent()).map(Path::to_path_buf), name))
+    });
+    cp.reverse();
+    
     cp.push(client);
     let classpath = cp.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(";");
     let uid = uuid::Builder::from_md5_bytes(md5::compute(format!("OfflinePlayer:{nick}")).0).into_uuid().simple().to_string();
