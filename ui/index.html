@@ -1,0 +1,56 @@
+<!doctype html><html lang="ru"><meta charset="utf-8">
+<style>
+:root{--k:#000;--g:#808080;--o:#ff7a00}
+*{box-sizing:border-box;font:15px "Segoe UI",sans-serif}
+body{margin:0;padding:24px;background:var(--k);color:var(--g);display:flex;flex-direction:column;gap:14px}
+h1{margin:0;font-size:32px;font-weight:700;color:var(--o)}
+label{display:flex;flex-direction:column;gap:4px}
+input,select,button{background:var(--k);color:var(--g);border:1px solid var(--g);padding:8px;accent-color:var(--o)}
+button{cursor:pointer}:focus-visible{outline:2px solid var(--o)}
+#play,#upd{background:var(--o);border-color:var(--o);color:var(--k);font-weight:700}
+#play{padding:14px;font-size:20px}button:disabled{opacity:.5}
+progress{width:100%;height:6px;appearance:none}progress::-webkit-progress-bar{background:var(--g)}progress::-webkit-progress-value{background:var(--o)}
+</style>
+<button id="upd" hidden>Обновить</button>
+<h1>Ember</h1>
+<label>Версия<select id="version"></select></label>
+<label>Ник<input id="nick" maxlength="16"></label>
+<label><span>Память: <b id="mb"></b> МБ</span><input id="ram" type="range" min="1024" max="8192" step="512"></label>
+<label>Папка игры<input id="dir" placeholder="по умолчанию"></label>
+<label>Скин (PNG 64×64)<input type="file" id="skin" accept="image/png"></label>
+<label>Плащ (PNG 64×32)<input type="file" id="cape" accept="image/png"></label>
+<button id="play">Играть</button>
+<progress id="bar" max="100" value="0"></progress><div id="st" role="status"></div>
+<script>
+const {invoke}=window.__TAURI__.core, $=id=>document.getElementById(id), say=t=>$('st').textContent=t;
+window.__TAURI__.event.listen('progress',({payload:p})=>{say(p.text);$('bar').value=p.pct});
+for(const id of ['nick','dir']){$(id).value=localStorage[id]||'';$(id).onchange=()=>localStorage[id]=$(id).value}
+const ram=v=>{$('ram').value=v;$('mb').textContent=v};
+$('ram').oninput=()=>{ram($('ram').value);localStorage.ram=$('ram').value};
+(async()=>{
+  ram(localStorage.ram||await invoke('auto_ram'));
+  try{(await invoke('versions')).forEach(v=>$('version').add(new Option(v)));if(localStorage.version)$('version').value=localStorage.version}
+  catch(e){say('Нет сети: список версий не загружен. Перезапустите лаунчер.')}
+})();
+$('play').onclick=async()=>{
+  $('play').disabled=true;localStorage.version=$('version').value;
+  try{await invoke('play',{version:$('version').value,nick:$('nick').value,ram:+$('ram').value,dir:$('dir').value})}
+  catch(e){say('Ошибка: '+e)}
+  $('play').disabled=false;
+};
+for(const kind of ['skin','cape'])$(kind).onchange=async()=>{
+  const f=$(kind).files[0];if(!f)return;
+  try{await invoke('upload',{nick:$('nick').value,kind,data:[...new Uint8Array(await f.arrayBuffer())]});say('Загружено')}
+  catch(e){say('Не загружено: '+e)}
+};
+window.__TAURI__.updater.check().then(u=>{
+  if(!u)return;$('upd').hidden=false;$('upd').textContent='Обновить до '+u.version;
+  $('upd').onclick=async()=>{
+    $('upd').disabled=true;let got=0,all=0;
+    try{await u.downloadAndInstall(ev=>{
+      if(ev.event==='Started')all=ev.data.contentLength||0;
+      if(ev.event==='Progress'){got+=ev.data.chunkLength;if(all)$('bar').value=got/all*100;say('Загружаю обновление')}
+    })}catch(e){say('Обновление не установлено: '+e);$('upd').disabled=false}
+  };
+}).catch(()=>{});
+</script></html>
