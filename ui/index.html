@@ -1,26 +1,26 @@
 <!doctype html><html lang="ru"><meta charset="utf-8">
 <style>
-:root{--k:#000;--g:#808080;--o:#ff7a00}
-*{box-sizing:border-box;font:14px "Segoe UI",sans-serif}
+:root{--k:#0d1b3d;--g:#eaf2ff;--o:#d7263d;--y:#ffd166}
+*{box-sizing:border-box;font:13px "Segoe UI",sans-serif}
 html{background:var(--k);overflow:hidden}
-body{margin:0;width:480px;height:100vh;padding:14px;display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;align-content:center;background:rgba(0,0,0,.86);color:var(--g)}
-h1{margin:0;font-size:30px;font-weight:700;color:var(--o)}
+body{margin:14px;width:360px;height:calc(100vh - 28px);padding:14px;display:grid;grid-template-columns:1fr 1fr;gap:8px 10px;align-content:center;background:rgba(13,27,61,.82);border:1px solid var(--y);border-radius:16px;color:var(--g)}
+h1{margin:0;font:700 30px Georgia,serif;color:var(--y);text-align:center}
 h1,#play,progress,#st{grid-column:span 2}
 label{display:flex;flex-direction:column;gap:3px;min-width:0}
-input,select,button{width:100%;background:var(--k);color:var(--g);border:1px solid var(--g);padding:6px;accent-color:var(--o)}
-button{cursor:pointer}:focus-visible{outline:2px solid var(--o)}
-#play,#upd,#apply{background:var(--o);border-color:var(--o);color:var(--k);font-weight:700}
-#play{padding:8px;font-size:20px}button:disabled{opacity:.5}
-progress{width:100%;height:5px;appearance:none}progress::-webkit-progress-bar{background:var(--g)}progress::-webkit-progress-value{background:var(--o)}
-#st{min-height:38px;overflow:auto;max-height:38px}
+input,select,button{width:100%;min-width:0;background:var(--k);color:var(--g);border:1px solid #6f8fd6;border-radius:8px;padding:6px;accent-color:var(--o);white-space:nowrap;text-overflow:ellipsis}
+button{cursor:pointer}:focus-visible{outline:2px solid var(--y)}
+#play,#upd,#apply{background:var(--o);border-color:var(--y);color:#fff;font-weight:700}
+#play{padding:9px;font-size:21px}button:disabled{opacity:.5}
+progress{width:100%;height:6px;appearance:none}progress::-webkit-progress-bar{background:#243b6e}progress::-webkit-progress-value{background:var(--y)}
+#st{height:36px;overflow:auto}
 #upd{position:fixed;right:16px;top:16px;width:220px}
 #fix{position:fixed;right:16px;top:60px;width:300px;max-height:240px;overflow:auto;background:var(--k)}
-#log{position:fixed;left:494px;right:16px;top:16px;bottom:16px;margin:0;overflow:auto;white-space:pre-wrap;user-select:text;background:var(--k);border:1px solid var(--g);padding:8px;font:11px Consolas,monospace}
-.scene{position:fixed;left:0;top:0;width:100vw;height:100vh;z-index:-1;pointer-events:none}
+#log{position:fixed;left:388px;right:14px;top:14px;bottom:14px;margin:0;overflow:auto;white-space:pre-wrap;user-select:text;background:var(--k);border-radius:12px;padding:8px;font:11px Consolas,monospace}
+#scene{position:fixed;left:0;top:0;width:100vw;height:100vh;z-index:-1}
 </style>
-<svg class="scene" viewBox="0 0 854 480" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path d="M300 400L520 150L610 260L710 120L854 300V480H300Z" fill="#808080" opacity=".35"/><path d="M480 195L520 150L556 194L535 185L518 200L502 186ZM673 172L710 120L753 174L728 163L710 182L694 166Z" fill="#808080"/><path d="M0 410Q250 350 500 395T854 370V480H0Z" fill="#808080" opacity=".7"/><path d="M520 315L551 405H489Z" fill="#000" stroke="#808080"/><path d="M555 355L577 420H533Z" fill="#000" stroke="#808080"/><path d="M790 280L831 400H749Z" fill="#000" stroke="#808080"/><path d="M830 335L857 415H803Z" fill="#000" stroke="#808080"/><path d="M630 355L680 315L730 355V405H630Z" fill="#000" stroke="#808080" stroke-width="2"/><path d="M622 358L680 310L738 358" fill="none" stroke="#808080" stroke-width="9"/><path d="M646 366h22v20h-22zM694 366h22v20h-22z" fill="#ff7a00"/></svg><canvas class="scene" id="snow" aria-hidden="true"></canvas>
+<canvas id="scene" width="854" height="480" aria-hidden="true"></canvas>
 <button id="upd" hidden>Обновить</button>
-<h1>Ember</h1>
+<h1>❄ Ember 🎄</h1>
 <div id="fix" hidden style="border:2px solid var(--o);padding:10px"><div id="notes" style="white-space:pre-line"></div><button id="apply">Обновить</button></div>
 <label>Версия<select id="version"></select></label>
 <label>Ник<input id="nick" maxlength="16"></label>
@@ -93,14 +93,53 @@ async function check(){
 }
 $('apply').onclick=async()=>{$('apply').disabled=true;try{await invoke('apply_fixes',{dir:$('dir').value});await check()}catch(e){say('Ошибка: '+e)}$('apply').disabled=false};
 $('dir').addEventListener('change',check);check();
-const cv=$('snow'),cx=cv.getContext('2d');cv.width=854;cv.height=480;
-const flakes=Array.from({length:90},()=>({x:Math.random()*854,y:Math.random()*480,r:Math.random()*2+1}));
-setInterval(()=>{
-  if(document.hidden)return;
-  cx.clearRect(0,0,854,480);cx.fillStyle='#808080';
-  for(const f of flakes){
-    f.y=(f.y+f.r*.7)%480;f.x=(f.x+Math.sin(f.y/30)*.4+854)%854;
-    cx.beginPath();cx.arc(f.x,f.y,f.r,0,7);cx.fill();
+const cx=$('scene').getContext('2d'),R=Math.random,TAU=7;
+const circle=(c,x,y,r,f)=>{c.fillStyle=f;c.beginPath();c.arc(x,y,r,0,TAU);c.fill()};
+const poly=(c,f,p)=>{c.fillStyle=f;c.beginPath();c.moveTo(p[0],p[1]);for(let i=2;i<p.length;i+=2)c.lineTo(p[i],p[i+1]);c.fill()};
+const houses=[[400,300,90,'#8e3b46'],[520,318,80,'#3f6c51'],[735,296,100,'#8a5a3b']];
+// неподвижный фон рисуется один раз, чтобы не грузить слабый ПК
+const bg=document.createElement('canvas');bg.width=854;bg.height=480;
+{const c=bg.getContext('2d'),sky=c.createLinearGradient(0,0,0,400);
+sky.addColorStop(0,'#07102b');sky.addColorStop(1,'#4a6fb5');c.fillStyle=sky;c.fillRect(0,0,854,480);
+for(let i=0;i<110;i++)circle(c,R()*854,R()*220,R()*1.3,'#fff');
+c.shadowColor='#fff3c4';c.shadowBlur=35;circle(c,770,70,30,'#fff3c4');c.shadowBlur=0;
+poly(c,'#6d87c0',[0,330,160,170,280,260,470,130,620,280,730,190,854,300,854,480,0,480]);
+poly(c,'#eef5ff',[430,160,470,130,512,172,488,162,470,180,452,162]);
+poly(c,'#b9cdee',[0,340,250,300,520,350,854,310,854,480,0,480]);
+for(const [x,y,w,col] of houses){
+  c.fillStyle='#5b3a34';c.fillRect(x+w*.68,y-42,14,34);
+  c.fillStyle=col;c.fillRect(x,y,w,62);
+  poly(c,'#f7fbff',[x-10,y+4,x+w/2,y-40,x+w+10,y+4]);
+  c.shadowColor='#ffd166';c.shadowBlur=18;c.fillStyle='#ffd166';c.fillRect(x+12,y+18,18,18);c.fillRect(x+w-30,y+18,18,18);c.shadowBlur=0;
+  c.fillStyle='#4a2c22';c.fillRect(x+w/2-9,y+30,18,32);
+}
+poly(c,'#e8f1ff',[0,385,300,360,600,390,854,365,854,480,0,480]);
+c.fillStyle='#5b3a34';c.fillRect(661,355,14,25);
+for(const [y,w] of [[360,55],[322,44],[286,32]])poly(c,'#1f7a4d',[668-w,y,668,y-62,668+w,y]);
+}
+const flakes=Array.from({length:130},()=>({x:R()*854,y:R()*480,r:R()*2+.8}));
+const people=Array.from({length:5},(_,i)=>({x:R()*854,y:405+i*13,v:(.5+R()*.6)*(i%2?1:-1),col:['#d7263d','#1f7a4d','#2b59c3','#8e44ad','#e67e22'][i]}));
+const smoke=[];let n=0;
+function walker(p){
+  const s=Math.sin(p.x/6)*6,{x,y}=p;
+  cx.strokeStyle='#26304a';cx.lineWidth=4;cx.beginPath();cx.moveTo(x,y);cx.lineTo(x-s,y+13);cx.moveTo(x,y);cx.lineTo(x+s,y+13);cx.stroke();
+  cx.fillStyle=p.col;cx.fillRect(x-6,y-17,12,19);
+  circle(cx,x,y-23,6,'#f2c29b');poly(cx,'#d7263d',[x-7,y-26,x+7,y-26,x-Math.sign(p.v)*6,y-39]);
+  circle(cx,x-Math.sign(p.v)*6,y-39,3,'#fff');
+}
+function frame(){
+  if(document.hidden)return;n++;
+  cx.drawImage(bg,0,0);
+  if(n%8===0)for(const [x,y,w] of houses)smoke.push({x:x+w*.68+7,y:y-44,a:0});
+  for(let i=smoke.length-1;i>=0;i--){
+    const s=smoke[i];s.a++;s.y-=.8;s.x+=.25+Math.sin(s.a/12)*.4;
+    if(s.a>90)smoke.splice(i,1);else circle(cx,s.x,s.y,4+s.a/8,`rgba(225,232,245,${.6*(1-s.a/90)})`);
   }
-},40);
+  [[668,225],[650,272],[688,268],[640,310],[672,300],[702,312],[630,348],[668,340],[706,350]].forEach(([x,y],i)=>
+    circle(cx,x,y,4,['#d7263d','#ffd166','#4cc9f0'][(i+(n>>4))%3]));
+  circle(cx,668,222,7,'#ffd166');
+  for(const p of people){p.x=(p.x+p.v+894)%894;walker({...p,x:p.x-20})}
+  for(const f of flakes){f.y=(f.y+f.r*.6)%480;f.x=(f.x+Math.sin(f.y/30)*.4+854)%854;circle(cx,f.x,f.y,f.r,'#fff')}
+}
+frame();setInterval(frame,33);
 </script></html>
