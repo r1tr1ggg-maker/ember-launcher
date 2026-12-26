@@ -31,7 +31,8 @@ progress{width:100%;height:6px;appearance:none}progress::-webkit-progress-bar{ba
 <button id="play" data-i18n="play">Играть</button>
 <progress id="bar" max="100" value="0"></progress><div id="st" role="status"></div>
 <button id="showlog" data-i18n="logs">Логи</button><button id="folder" data-i18n="folder">Открыть папку игры</button>
-<select id="lang" aria-label="Language" style="grid-column:span 2"><option value="ru">Русский</option><option value="uk">Українська</option><option value="pl">Polski</option></select>
+<select id="lang" aria-label="Language"><option value="ru">Русский</option><option value="uk">Українська</option><option value="pl">Polski</option></select>
+<button id="skins" data-i18n="skins">Скины и плащи</button>
 <pre id="log" hidden style="max-height:240px;overflow:auto;white-space:pre-wrap;user-select:text"></pre>
 <script type="module">
 const {invoke}=window.__TAURI__.core, $=id=>document.getElementById(id), say=m=>$('st').textContent=tr(String(m));
@@ -93,6 +94,7 @@ window.__TAURI__.updater.check().then(u=>{
 }).catch(()=>{});
 const where=()=>({version:$('version').value,dir:$('dir').value});
 $('showlog').onclick=async()=>{$('log').hidden=!$('log').hidden;$('log').textContent=await invoke('logs',where())||L('log_empty')};
+$('skins').onclick=()=>invoke('open_skins').catch(say);
 $('folder').onclick=()=>invoke('open_dir',where()).catch(say);
 async function check(){
   try{const r=await invoke('check_fixes',{dir:$('dir').value});
