@@ -111,11 +111,25 @@ const circle=(c,x,y,r,f)=>{c.fillStyle=f;c.beginPath();c.arc(x,y,r,0,TAU);c.fill
 const poly=(c,f,p)=>{c.fillStyle=f;c.beginPath();c.moveTo(p[0],p[1]);for(let i=2;i<p.length;i+=2)c.lineTo(p[i],p[i+1]);c.fill()};
 const houses=[[400,300,90,'#8e3b46'],[520,318,80,'#3f6c51'],[735,296,100,'#8a5a3b']];
 // неподвижный фон рисуется один раз, чтобы не грузить слабый ПК
+// ---- время суток по Киеву ----
+const FORCE_PHASE='';// для проверки: 'morning','day','lunch','evening' или 'night'
+// верх неба, низ неба, звёзды, солнце/луна x, y, цвет, затемнение пейзажа, свет в окнах
+const PHASES={
+  morning:['#5d7fc4','#ffc2a1',0,470,110,'#ffe3a3','rgba(255,160,120,.14)',true],
+  day:['#3f8ee8','#cdeaff',0,620,62,'#fff6b0','rgba(0,0,0,0)',false],
+  lunch:['#5a9be0','#e8f4ff',0,730,80,'#ffee8a','rgba(255,220,140,.06)',false],
+  evening:['#2b2d6e','#ff8a65',35,800,165,'#ff9e4f','rgba(70,30,100,.28)',true],
+  night:['#07102b','#4a6fb5',110,770,70,'#fff3c4','rgba(5,12,45,.42)',true]};
+function phaseNow(){
+  if(FORCE_PHASE)return FORCE_PHASE;
+  const h=+new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Kiev',hour:'2-digit',hourCycle:'h23'}).format(new Date());
+  return h>=6&&h<11?'morning':h>=11&&h<13?'day':h>=13&&h<16?'lunch':h>=16&&h<19?'evening':'night';
+}
 const bg=document.createElement('canvas');bg.width=854;bg.height=480;
-{const c=bg.getContext('2d'),sky=c.createLinearGradient(0,0,0,400);
-sky.addColorStop(0,'#07102b');sky.addColorStop(1,'#4a6fb5');c.fillStyle=sky;c.fillRect(0,0,854,480);
-for(let i=0;i<110;i++)circle(c,R()*854,R()*220,R()*1.3,'#fff');
-c.shadowColor='#fff3c4';c.shadowBlur=35;circle(c,770,70,30,'#fff3c4');c.shadowBlur=0;
+function paint([top,bottom,stars,ox,oy,orb,tint,glow]){const c=bg.getContext('2d'),sky=c.createLinearGradient(0,0,0,400);
+sky.addColorStop(0,top);sky.addColorStop(1,bottom);c.fillStyle=sky;c.fillRect(0,0,854,480);
+for(let i=0;i<stars;i++)circle(c,R()*854,R()*220,R()*1.3,'#fff');
+c.shadowColor=orb;c.shadowBlur=35;circle(c,ox,oy,30,orb);c.shadowBlur=0;
 poly(c,'#6d87c0',[0,330,160,170,280,260,470,130,620,280,730,190,854,300,854,480,0,480]);
 poly(c,'#eef5ff',[430,160,470,130,512,172,488,162,470,180,452,162]);
 poly(c,'#b9cdee',[0,340,250,300,520,350,854,310,854,480,0,480]);
@@ -123,13 +137,20 @@ for(const [x,y,w,col] of houses){
   c.fillStyle='#5b3a34';c.fillRect(x+w*.68,y-42,14,34);
   c.fillStyle=col;c.fillRect(x,y,w,62);
   poly(c,'#f7fbff',[x-10,y+4,x+w/2,y-40,x+w+10,y+4]);
-  c.shadowColor='#ffd166';c.shadowBlur=18;c.fillStyle='#ffd166';c.fillRect(x+12,y+18,18,18);c.fillRect(x+w-30,y+18,18,18);c.shadowBlur=0;
   c.fillStyle='#4a2c22';c.fillRect(x+w/2-9,y+30,18,32);
 }
 poly(c,'#e8f1ff',[0,385,300,360,600,390,854,365,854,480,0,480]);
 c.fillStyle='#5b3a34';c.fillRect(661,355,14,25);
 for(const [y,w] of [[360,55],[322,44],[286,32]])poly(c,'#1f7a4d',[668-w,y,668,y-62,668+w,y]);
+c.fillStyle=tint;c.fillRect(0,250,854,230);
+for(const [x,y,w] of houses){
+  c.shadowColor='#ffd166';c.shadowBlur=glow?18:0;c.fillStyle=glow?'#ffd166':'#9ecbea';
+  c.fillRect(x+12,y+18,18,18);c.fillRect(x+w-30,y+18,18,18);c.shadowBlur=0;
 }
+}
+let phase='';
+function sky(){const p=phaseNow();if(p!==phase){phase=p;paint(PHASES[p])}}
+sky();setInterval(sky,30000);
 const flakes=Array.from({length:130},()=>({x:R()*854,y:R()*480,r:R()*2+.8}));
 const people=Array.from({length:5},(_,i)=>({x:R()*854,y:405+i*13,v:(.5+R()*.6)*(i%2?1:-1),col:['#d7263d','#1f7a4d','#2b59c3','#8e44ad','#e67e22'][i]}));
 const smoke=[];let n=0;
