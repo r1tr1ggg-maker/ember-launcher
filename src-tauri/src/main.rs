@@ -12,7 +12,7 @@ fn e<E: ToString>(x: E) -> String { x.to_string() }
 fn s(v: &Value) -> String { v.as_str().unwrap_or_default().to_string() }
 fn arr(v: &Value) -> Vec<Value> { v.as_array().cloned().unwrap_or_default() }
 fn http() -> reqwest::Client {
-    reqwest::Client::builder().user_agent("ember-launcher/0.1")
+    reqwest::Client::builder().user_agent("mira/0.1")
         .connect_timeout(Duration::from_secs(15)).read_timeout(Duration::from_secs(30)).build().unwrap()
 }
 fn status(a: &AppHandle, text: &str, pct: usize) { let _ = a.emit("progress", json!({"text":text,"pct":pct})); }
@@ -37,7 +37,7 @@ async fn fetch(c: reqwest::Client, url: String, path: PathBuf, hash: String) -> 
     for n in 0..4u64 {
         let res: R<()> = async {
             let data = c.get(&url).send().await.map_err(e)?.error_for_status().map_err(e)?.bytes().await.map_err(e)?;
-            if !matches(&data, &hash) { return Err("хэш не совпал".into()); }
+            if !matches(&data, &hash) { return Err("hash".into()); }
             let tmp = path.with_extension("part");
             tokio::fs::write(&tmp, &data).await.map_err(e)?;
             tokio::fs::rename(&tmp, &path).await.map_err(e)
@@ -70,15 +70,15 @@ async fn java(a: &AppHandle, c: &reqwest::Client, root: &Path, major: u64) -> R<
     let dir = root.join(format!("java/{major}"));
     let find = || fs::read_dir(&dir).ok()?.flatten().map(|d| d.path().join("bin/javaw.exe")).find(|p| p.exists());
     if let Some(j) = find() { if ok_java(&j, major) { return Ok(j); } }
-    status(a, &format!("Скачиваю Java {major}"), 10);
+    status(a, &format!("java_get|{major}"), 10);
     let v = get_json(c, &format!("https://api.adoptium.net/v3/assets/latest/{major}/hotspot?architecture=x64&image_type=jre&os=windows&vendor=eclipse")).await?;
     let p = &v[0]["binary"]["package"];
     let zip_path = root.join(format!("cache/java{major}.zip"));
     fetch(c.clone(), s(&p["link"]), zip_path.clone(), s(&p["checksum"])).await?;
-    status(a, "Распаковываю Java", 20);
+    status(a, "java_unzip", 20);
     let _ = fs::remove_dir_all(&dir);
     zip::ZipArchive::new(fs::File::open(zip_path).map_err(e)?).map_err(e)?.extract(&dir).map_err(e)?;
-    find().filter(|j| ok_java(j, major)).ok_or("Java повреждена или не 64-bit".into())
+    find().filter(|j| ok_java(j, major)).ok_or("java_bad".into())
 }
 
 fn allowed(lib: &Value) -> bool {
@@ -123,10 +123,10 @@ fn token(a: &AppHandle) -> R<String> {
 }
 async fn register(a: &AppHandle, c: &reqwest::Client, nick: &str) -> R<()> {
     if nick.len() < 3 || nick.len() > 16 || !nick.chars().all(|x| x.is_ascii_alphanumeric() || x == '_') {
-        return Err("Ник: 3–16 латинских букв, цифр или _".into());
+        return Err("nick_bad".into());
     }
     c.post(format!("{API}/register/{nick}")).bearer_auth(token(a)?).send().await.map_err(e)?
-        .error_for_status().map_err(|x| format!("Ник занят или сервер скинов недоступен: {x}"))?;
+        .error_for_status().map_err(|x| format!("nick_taken|{x}"))?;
     Ok(())
 }
 #[tauri::command]
@@ -146,7 +146,7 @@ async fn play(app: AppHandle, version: String, nick: String, ram: u64, dir: Stri
     let (libdir, assets, natives) = (root.join("libraries"), root.join("assets"), game.join("natives"));
     fs::create_dir_all(&natives).map_err(e)?;
     if !Path::new(r"C:\Windows\System32\vcruntime140.dll").exists() {
-        status(&app, "Нет VC++ Redistributable: если игра не стартует, установите его", 0);
+        status(&app, "vc", 0);
     }
     // Скины необязательны: без сервера игра всё равно запустится
     // authlib-injector роняет игру, если сервер не отвечает: проверяем заранее
@@ -156,9 +156,9 @@ async fn play(app: AppHandle, version: String, nick: String, ram: u64, dir: Stri
         Err(x) => Err(x),
     };
 
-    status(&app, "Читаю описание версии", 5);
+    status(&app, "reading", 5);
     let man = cached(&c, MANIFEST, root.join("meta/manifest.json")).await?;
-    let entry = arr(&man["versions"]).into_iter().find(|v| v["id"] == version.as_str()).ok_or("Версия не найдена")?;
+    let entry = arr(&man["versions"]).into_iter().find(|v| v["id"] == version.as_str()).ok_or("no_version")?;
     let v = cached(&c, &s(&entry["url"]), root.join(format!("meta/{version}.json"))).await?;
     let javaw = java(&app, &c, &root, v["javaVersion"]["majorVersion"].as_u64().unwrap_or(8)).await?;
 
@@ -182,7 +182,7 @@ async fn play(app: AppHandle, version: String, nick: String, ram: u64, dir: Stri
     }
     let ai = &v["assetIndex"];
     let index = cached(&c, &s(&ai["url"]), assets.join(format!("indexes/{}.json", s(&ai["id"])))).await?;
-    for o in index["objects"].as_object().ok_or("нет ассетов")?.values() {
+    for o in index["objects"].as_object().ok_or("no_assets")?.values() {
         let h = s(&o["hash"]);
         jobs.push((format!("https://resources.download.minecraft.net/{}/{h}", &h[..2]), assets.join(format!("objects/{}/{h}", &h[..2])), h));
     }
@@ -218,7 +218,7 @@ async fn play(app: AppHandle, version: String, nick: String, ram: u64, dir: Stri
             cp.push(p.clone());
             jobs.push((url, p, hash.trim().to_string()));
         }
-        status(&app, "Проверяю моды", 30);
+        status(&app, "mods", 30);
         // Sodium -> Sodium Extra (+ Reese's); всё строго под точную версию игры
         let mut picked = vec![sodium];
         if let Some(extra) = modrinth(&c, &root, "sodium-extra", &version).await? {
@@ -236,7 +236,7 @@ async fn play(app: AppHandle, version: String, nick: String, ram: u64, dir: Stri
             new.push(name);
         }
     } else {
-        return Err("Для этой версии нет Fabric или Sodium, выберите другую".into());
+        return Err("no_sodium".into());
     }
     for o in old.lines().filter(|o| !new.iter().any(|n| n == o)) { let _ = fs::remove_file(mods.join(o)); }
     fs::write(list, new.join("\n")).map_err(e)?;
@@ -268,7 +268,7 @@ async fn play(app: AppHandle, version: String, nick: String, ram: u64, dir: Stri
     let mut work = stream::iter(jobs).map(|(u, p, h)| fetch(c.clone(), u, p, h)).buffer_unordered(6);
     while work.try_next().await?.is_some() {
         done += 1;
-        if done % 20 == 0 || done == total { status(&app, &format!("Файлы {done}/{total}"), 30 + done * 70 / total); }
+        if done % 20 == 0 || done == total { status(&app, &format!("files|{done}|{total}"), 30 + done * 70 / total); }
     }
     for jar in native_jars {
         let mut z = zip::ZipArchive::new(fs::File::open(jar).map_err(e)?).map_err(e)?;
@@ -297,7 +297,7 @@ async fn play(app: AppHandle, version: String, nick: String, ram: u64, dir: Stri
          ("assets_root", assets.display().to_string()), ("game_assets", assets.display().to_string()), ("assets_index_name", s(&ai["id"])),
          ("auth_uuid", uid.clone()), ("auth_access_token", token(&app).unwrap_or_default()), ("user_type", "mojang".into()),
          ("version_type", "release".into()), ("user_properties", "{}".into()), ("natives_directory", natives.display().to_string()),
-         ("launcher_name", "ember".into()), ("launcher_version", "0.1".into()), ("classpath", classpath.clone()),
+         ("launcher_name", "mira".into()), ("launcher_version", "0.1".into()), ("classpath", classpath.clone()),
          ("library_directory", libdir.display().to_string()), ("classpath_separator", ";".into()), ("clientid", "0".into()), ("auth_xuid", "0".into())]
             .iter().fold(a.to_string(), |acc, (k, val)| acc.replace(&format!("${{{k}}}"), val))
     };
@@ -324,18 +324,18 @@ async fn play(app: AppHandle, version: String, nick: String, ram: u64, dir: Stri
         Some(old) => args.extend(old.split_whitespace().map(&sub)),
         None => args.extend(arr(&v["arguments"]["game"]).iter().filter_map(|x| x.as_str()).map(&sub)),
     }
-    if let Some(p) = cp.iter().find(|p| !p.is_file()) { return Err(format!("Нет файла в classpath: {}", p.display())); }
+    if let Some(p) = cp.iter().find(|p| !p.is_file()) { return Err(format!("no_cp|{}", p.display())); }
     let path = game.join("latest-game.log");
     let mut log = fs::File::create(&path).map_err(e)?;
-    writeln!(log, "[Ember] {version}, Java {jmaj}: {}, -Xmx{ram}M", javaw.display()).map_err(e)?;
+    writeln!(log, "[Mira] {version}, Java {jmaj}: {}, -Xmx{ram}M", javaw.display()).map_err(e)?;
     let mut child = Command::new(javaw).args(args).current_dir(&game)
-        .stdout(log.try_clone().map_err(e)?).stderr(log).spawn().map_err(|x| format!("Java не запустилась: {x}"))?;
-    status(&app, "Проверяю запуск (15 секунд)", 100);
+        .stdout(log.try_clone().map_err(e)?).stderr(log).spawn().map_err(|x| format!("java_start|{x}"))?;
+    status(&app, "checking", 100);
     for _ in 0..30 {
         tokio::time::sleep(Duration::from_millis(500)).await;
         if let Some(st) = child.try_wait().map_err(e)? { return Err(crash(st.code(), &path)); }
     }
-    status(&app, &format!("Игра работает{}", if skins.is_ok() { "" } else { " (без скинов)" }), 100);
+    status(&app, if skins.is_ok() { "running" } else { "running_noskin" }, 100);
     std::thread::spawn(move || {
         if let Ok(st) = child.wait() {
             if !st.success() { status(&app, &crash(st.code(), &path), 0); }
@@ -350,15 +350,15 @@ fn tail(path: &Path) -> String {
 }
 fn crash(code: Option<i32>, path: &Path) -> String {
     let log = tail(path);
-    let known = [("UnsupportedClassVersionError", "неподходящая версия Java"), ("Could not reserve", "не хватает памяти, уменьшите ползунок"),
-        ("OutOfMemoryError", "не хватило памяти"), ("GLFW error", "видеодрайвер или OpenGL: обновите драйвер"),
-        ("Pixel format not accelerated", "видеодрайвер не поддерживает OpenGL"), ("Incompatible mod", "несовместимые моды"),
-        ("UnsatisfiedLinkError", "не загрузилась native-библиотека"), ("ClassNotFoundException", "повреждён classpath"),
-        ("Unrecognized VM option", "неверный аргумент Java")];
+    let known = [("UnsupportedClassVersionError", "r_java"), ("Could not reserve", "r_reserve"),
+        ("OutOfMemoryError", "r_oom"), ("GLFW error", "r_gl"),
+        ("Pixel format not accelerated", "r_pixel"), ("Incompatible mod", "r_mods"),
+        ("UnsatisfiedLinkError", "r_native"), ("ClassNotFoundException", "r_cp"),
+        ("Unrecognized VM option", "r_arg")];
     let why = known.iter().find(|k| log.contains(k.0)).map(|k| k.1.to_string())
         .or_else(|| log.lines().rev().find(|l| l.contains("Exception") || l.contains("Error")).map(|l| l.chars().take(160).collect()))
-        .unwrap_or_else(|| "причина не найдена, откройте «Логи»".into());
-    format!("Игра закрылась, код {}: {why}", code.map_or("?".into(), |c| c.to_string()))
+        .unwrap_or_else(|| "r_unknown".into());
+    format!("crash|{}|{why}", code.map_or("?".into(), |c| c.to_string()))
 }
 fn ok_java(p: &Path, major: u64) -> bool {
     let Ok(o) = Command::new(p).args(["-XshowSettings:properties", "-version"]).output() else { return false };
@@ -391,7 +391,7 @@ async fn pending(app: &AppHandle, dir: &str) -> R<(Value, Vec<(Value, PathBuf)>)
         let safe = |p: &str| !p.contains(['\\', ':']) && p.split('/').all(|x| !x.is_empty() && x != "." && x != "..");
         let top = path.split('/').next().unwrap_or_default();
         if !safe(&mc) || mc.contains('/') || !safe(&path) || !["mods", "config", "resourcepacks", "fixes"].contains(&top)
-            || !s(&f["url"]).starts_with(CONTENT) { return Err(format!("Недопустимый файл в манифесте: {path}")); }
+            || !s(&f["url"]).starts_with(CONTENT) { return Err(format!("bad_manifest|{path}")); }
         let dest = root_of(app, dir)?.join("instances").join(mc).join(path);
         let need = match fs::read(&dest) {
             Ok(d) => f["overwrite"] == true && !matches(&d, &s(&f["sha256"])),
@@ -413,7 +413,7 @@ async fn apply_fixes(app: AppHandle, dir: String) -> R<()> {
     let (c, mut ready) = (http(), vec![]);
     // сначала всё скачать и проверить, потом заменять
     for (i, (f, dest)) in list.into_iter().enumerate() {
-        status(&app, &format!("Скачиваю фикс {}", i + 1), 50);
+        status(&app, &format!("fix_get|{}", i + 1), 50);
         let tmp = root.join(".tmp").join(format!("{i}"));
         fetch(c.clone(), s(&f["url"]), tmp.clone(), s(&f["sha256"])).await?;
         ready.push((tmp, dest));
@@ -428,9 +428,9 @@ async fn apply_fixes(app: AppHandle, dir: String) -> R<()> {
         fs::create_dir_all(dest.parent().ok_or("bad path")?).map_err(e)?;
         let mut done = fs::OpenOptions::new().create(true).append(true).open(root.join("fixed.txt")).map_err(e)?;
         writeln!(done, "{}", dest.display()).map_err(e)?;
-        fs::rename(tmp, dest).map_err(|x| format!("Закройте игру и повторите: {x}"))?;
+        fs::rename(tmp, dest).map_err(|x| format!("close_game|{x}"))?;
     }
-    status(&app, &format!("Обновлено до {}", s(&m["version"])), 100);
+    status(&app, &format!("updated|{}", s(&m["version"])), 100);
     Ok(())
 }
 
