@@ -20,20 +20,29 @@ progress{width:100%;height:6px;appearance:none}progress::-webkit-progress-bar{ba
 </style>
 <canvas id="scene" width="854" height="480" aria-hidden="true"></canvas>
 <button id="upd" hidden>Обновить</button>
-<h1>❄ Ember 🎄</h1>
-<div id="fix" hidden style="border:2px solid var(--o);padding:10px"><div id="notes" style="white-space:pre-line"></div><button id="apply">Обновить</button></div>
-<label>Версия<select id="version"></select></label>
-<label>Ник<input id="nick" maxlength="16"></label>
-<label><span>Память: <b id="mb"></b> МБ</span><input id="ram" type="range" min="1024" max="8192" step="512"></label>
-<label>Папка игры<input id="dir" placeholder="по умолчанию"></label>
-<label>Скин (PNG 64×64)<button type="button" id="skinBtn">Выбрать файл</button><input type="file" id="skin" accept="image/png" hidden></label>
-<label>Плащ (PNG 64×32)<button type="button" id="capeBtn">Выбрать файл</button><input type="file" id="cape" accept="image/png" hidden></label>
-<button id="play">Играть</button>
+<h1>❄ Mira 🎄</h1>
+<div id="fix" hidden style="border:2px solid var(--o);padding:10px"><div id="notes" style="white-space:pre-line"></div><button id="apply" data-i18n="update">Обновить</button></div>
+<label><span data-i18n="version">Версия</span><select id="version"></select></label>
+<label><span data-i18n="nick">Ник</span><input id="nick" maxlength="16"></label>
+<label><span><span data-i18n="ram">Память</span>: <b id="mb"></b> <span data-i18n="mb">МБ</span></span><input id="ram" type="range" min="1024" max="8192" step="512"></label>
+<label><span data-i18n="dir">Папка игры</span><input id="dir" data-ph="default"></label>
+<label><span data-i18n="skin">Skin</span><button type="button" id="skinBtn" data-i18n="file">Выбрать файл</button><input type="file" id="skin" accept="image/png" hidden></label>
+<label><span data-i18n="cape">Cape</span><button type="button" id="capeBtn" data-i18n="file">Выбрать файл</button><input type="file" id="cape" accept="image/png" hidden></label>
+<button id="play" data-i18n="play">Играть</button>
 <progress id="bar" max="100" value="0"></progress><div id="st" role="status"></div>
-<button id="showlog">Логи</button><button id="folder">Открыть папку игры</button>
+<button id="showlog" data-i18n="logs">Логи</button><button id="folder" data-i18n="folder">Открыть папку игры</button>
+<select id="lang" aria-label="Language" style="grid-column:span 2"><option value="ru">Русский</option><option value="uk">Українська</option><option value="pl">Polski</option></select>
 <pre id="log" hidden style="max-height:240px;overflow:auto;white-space:pre-wrap;user-select:text"></pre>
-<script>
-const {invoke}=window.__TAURI__.core, $=id=>document.getElementById(id), say=t=>$('st').textContent=t;
+<script type="module">
+const {invoke}=window.__TAURI__.core, $=id=>document.getElementById(id), say=m=>$('st').textContent=tr(String(m));
+const sys=navigator.language.slice(0,2),lang=['ru','uk','pl'].includes(localStorage.lang||sys)?localStorage.lang||sys:'ru';
+const dict=await (await fetch(`i18n/${lang}.json`)).json();
+function L(k,...a){return dict[k].replace(/\{(\d)\}/g,(_,i)=>tr(String(a[i])))}
+function tr(m){const [k,...a]=m.split('|');return Object.hasOwn(dict,k)?L(k,...a):m}
+document.documentElement.lang=lang;$('lang').value=lang;
+$('lang').onchange=()=>{localStorage.lang=$('lang').value;location.reload()};
+document.querySelectorAll('[data-i18n]').forEach(e=>e.textContent=L(e.dataset.i18n));
+document.querySelectorAll('[data-ph]').forEach(e=>e.placeholder=L(e.dataset.ph));
 window.__TAURI__.event.listen('progress',({payload:p})=>{say(p.text);$('bar').value=p.pct});
 for(const id of ['nick','dir']){$(id).value=localStorage[id]||'';$(id).onchange=()=>localStorage[id]=$(id).value}
 const ram=v=>{$('ram').value=v;$('mb').textContent=v};
@@ -41,22 +50,22 @@ $('ram').oninput=()=>{ram($('ram').value);localStorage.ram=$('ram').value};
 (async()=>{
   ram(localStorage.ram||await invoke('auto_ram'));
   try{(await invoke('versions')).forEach(v=>$('version').add(new Option(v)));if(localStorage.version)$('version').value=localStorage.version}
-  catch(e){say('Нет сети: список версий не загружен. Перезапустите лаунчер.')}
+  catch(e){say('offline')}
 })();
 $('play').onclick=async()=>{
   $('play').disabled=true;localStorage.version=$('version').value;
   try{await invoke('play',{version:$('version').value,nick:$('nick').value,ram:+$('ram').value,dir:$('dir').value})}
-  catch(e){say('Ошибка: '+e)}
+  catch(e){say(L('error',e))}
   $('play').disabled=false;
 };
 // выбор хранится в localStorage и переживает обновления лаунчера
 const saved=k=>{try{return JSON.parse(localStorage['tex_'+k])}catch{return null}};
-const keep=(k,v)=>{try{localStorage['tex_'+k]=JSON.stringify(v)}catch(e){say('Не удалось запомнить файл')}};
+const keep=(k,v)=>{try{localStorage['tex_'+k]=JSON.stringify(v)}catch(e){say('no_keep')}};
 const show=k=>{const s=saved(k);if(s){$(k+'Btn').textContent=(s.sent?'✓ ':'⚠ ')+s.name;$(k+'Btn').style.overflow='hidden';$(k+'Btn').title=s.name}};
 async function send(k){
   const s=saved(k),nick=$('nick').value;if(!s||s.sent===nick)return;
-  try{await invoke('upload',{nick,kind:k,data:s.data});keep(k,{...s,sent:nick});say('Загружено')}
-  catch(e){keep(k,{...s,sent:''});say('Файл сохранён, но не отправлен: '+e)}
+  try{await invoke('upload',{nick,kind:k,data:s.data});keep(k,{...s,sent:nick});say('uploaded')}
+  catch(e){keep(k,{...s,sent:''});say(L('not_sent',e))}
   show(k);
 }
 for(const k of ['skin','cape']){
@@ -64,7 +73,7 @@ for(const k of ['skin','cape']){
   $(k+'Btn').onclick=()=>$(k).click();
   $(k).onchange=async()=>{
     const f=$(k).files[0];if(!f)return;
-    if(f.size>65536){say('Файл больше 64 КБ');return}
+    if(f.size>65536){say('too_big');return}
     keep(k,{name:f.name,data:[...new Uint8Array(await f.arrayBuffer())],sent:''});
     $(k).value='';show(k);await send(k);
   };
@@ -73,25 +82,25 @@ for(const k of ['skin','cape']){
 const start=$('play').onclick;
 $('play').onclick=async()=>{$('play').disabled=true;await send('skin');await send('cape');await start()};
 window.__TAURI__.updater.check().then(u=>{
-  if(!u)return;$('upd').hidden=false;$('upd').textContent='Обновить до '+u.version;
+  if(!u)return;$('upd').hidden=false;$('upd').textContent=L('update_to',u.version);
   $('upd').onclick=async()=>{
     $('upd').disabled=true;let got=0,all=0;
     try{await u.downloadAndInstall(ev=>{
       if(ev.event==='Started')all=ev.data.contentLength||0;
-      if(ev.event==='Progress'){got+=ev.data.chunkLength;if(all)$('bar').value=got/all*100;say('Загружаю обновление')}
-    })}catch(e){say('Обновление не установлено: '+e);$('upd').disabled=false}
+      if(ev.event==='Progress'){got+=ev.data.chunkLength;if(all)$('bar').value=got/all*100;say('updating')}
+    })}catch(e){say(L('update_fail',e));$('upd').disabled=false}
   };
 }).catch(()=>{});
 const where=()=>({version:$('version').value,dir:$('dir').value});
-$('showlog').onclick=async()=>{$('log').hidden=!$('log').hidden;$('log').textContent=await invoke('logs',where())||'Лог пуст'};
+$('showlog').onclick=async()=>{$('log').hidden=!$('log').hidden;$('log').textContent=await invoke('logs',where())||L('log_empty')};
 $('folder').onclick=()=>invoke('open_dir',where()).catch(say);
 async function check(){
   try{const r=await invoke('check_fixes',{dir:$('dir').value});
     $('fix').hidden=!r.count;$('play').disabled=!!(r.count&&r.mandatory);
-    $('notes').textContent=`Фиксы ${r.version}${r.mandatory?' (обязательные)':''}\n• ${(r.changelog||[]).join('\n• ')}`;
+    $('notes').textContent=`${L('fixes',r.version)}${r.mandatory?` (${L('required')})`:''}\n• ${(r.changelog||[]).join('\n• ')}`;
   }catch(e){console.warn(e)}
 }
-$('apply').onclick=async()=>{$('apply').disabled=true;try{await invoke('apply_fixes',{dir:$('dir').value});await check()}catch(e){say('Ошибка: '+e)}$('apply').disabled=false};
+$('apply').onclick=async()=>{$('apply').disabled=true;try{await invoke('apply_fixes',{dir:$('dir').value});await check()}catch(e){say(L('error',e))}$('apply').disabled=false};
 $('dir').addEventListener('change',check);check();
 const cx=$('scene').getContext('2d'),R=Math.random,TAU=7;
 const circle=(c,x,y,r,f)=>{c.fillStyle=f;c.beginPath();c.arc(x,y,r,0,TAU);c.fill()};
