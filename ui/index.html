@@ -3,7 +3,7 @@
 :root{--k:#0d1b3d;--g:#eaf2ff;--o:#d7263d;--y:#ffd166}
 *{box-sizing:border-box;font:13px "Segoe UI",sans-serif}
 html{background:var(--k);overflow:hidden}
-body{margin:14px;width:360px;height:calc(100vh - 28px);padding:14px;display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;align-content:center;background:rgba(13,27,61,.82);border:1px solid var(--y);border-radius:16px;color:var(--g)}
+body{margin:14px;width:360px;height:calc(100vh - 28px);padding:14px;display:grid;grid-template-columns:1fr 1fr;gap:8px 10px;align-content:center;background:rgba(13,27,61,.82);border:1px solid var(--y);border-radius:16px;color:var(--g)}
 h1{margin:0;font:700 30px Georgia,serif;color:var(--y);text-align:center}
 h1,#play,progress,#st{grid-column:span 2}
 label{display:flex;flex-direction:column;gap:3px;min-width:0}
@@ -33,7 +33,6 @@ progress{width:100%;height:6px;appearance:none}progress::-webkit-progress-bar{ba
 <button id="showlog" data-i18n="logs">Логи</button><button id="folder" data-i18n="folder">Открыть папку игры</button>
 <select id="lang" aria-label="Language"><option value="ru">Русский</option><option value="uk">Українська</option><option value="pl">Polski</option></select>
 <button id="skins" data-i18n="skins">Скины и плащи</button>
-<label style="grid-column:span 2;flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="low" style="width:auto"><span data-i18n="low">Для слабых ПК</span></label>
 <pre id="log" hidden style="max-height:240px;overflow:auto;white-space:pre-wrap;user-select:text"></pre>
 <script type="module">
 // Шансы сценариев после падения (веса: чем больше число, тем чаще)
@@ -58,7 +57,7 @@ $('ram').oninput=()=>{ram($('ram').value);localStorage.ram=$('ram').value};
 })();
 $('play').onclick=async()=>{
   $('play').disabled=true;localStorage.version=$('version').value;
-  try{await invoke('play',{version:$('version').value,nick:$('nick').value,ram:+$('ram').value,dir:$('dir').value,lang,low:$('low').checked})}
+  try{await invoke('play',{version:$('version').value,nick:$('nick').value,ram:+$('ram').value,dir:$('dir').value,lang})}
   catch(e){say(L('error',e))}
   $('play').disabled=false;
 };
@@ -97,8 +96,6 @@ window.__TAURI__.updater.check().then(u=>{
 }).catch(()=>{});
 const where=()=>({version:$('version').value,dir:$('dir').value});
 $('showlog').onclick=async()=>{$('log').hidden=!$('log').hidden;$('log').textContent=await invoke('logs',where())||L('log_empty')};
-$('low').checked=localStorage.low==='1';
-$('low').onchange=()=>localStorage.low=$('low').checked?'1':'0';
 $('skins').onclick=()=>invoke('open_skins').catch(say);
 $('folder').onclick=()=>invoke('open_dir',where()).catch(say);
 async function check(){
