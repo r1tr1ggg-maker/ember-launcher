@@ -142,12 +142,24 @@ async fn upload(app: AppHandle, nick: String, kind: String, data: Vec<u8>) -> R<
 }
 
 #[tauri::command]
-async fn play(app: AppHandle, version: String, nick: String, ram: u64, dir: String) -> R<()> {
+async fn play(app: AppHandle, version: String, nick: String, ram: u64, dir: String, lang: String) -> R<()> {
     let c = http();
     let root = if dir.is_empty() { app.path().app_data_dir().map_err(e)? } else { PathBuf::from(dir) };
     let game = root.join("instances").join(&version);
     let (libdir, assets, natives) = (root.join("libraries"), root.join("assets"), game.join("natives"));
     fs::create_dir_all(&natives).map_err(e)?;
+    // язык игры и модов задаётся один раз, дальше выбор игрока не трогаем
+    let mark = game.join("lang-set");
+    if !mark.exists() {
+        let code = match lang.as_str() { "uk" => "uk_ua", "pl" => "pl_pl", _ => "ru_ru" };
+        let line = format!("lang:{code}");
+        let file = game.join("options.txt");
+        let old = fs::read_to_string(&file).unwrap_or_default();
+        let mut lines: Vec<&str> = old.lines().filter(|l| !l.starts_with("lang:")).collect();
+        lines.push(&line);
+        fs::write(&file, lines.join("\n")).map_err(e)?;
+        fs::write(mark, code).map_err(e)?;
+    }
     if !Path::new(r"C:\Windows\System32\vcruntime140.dll").exists() {
         status(&app, "vc", 0);
     }
