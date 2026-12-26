@@ -57,7 +57,7 @@ $('ram').oninput=()=>{ram($('ram').value);localStorage.ram=$('ram').value};
 })();
 $('play').onclick=async()=>{
   $('play').disabled=true;localStorage.version=$('version').value;
-  try{await invoke('play',{version:$('version').value,nick:$('nick').value,ram:+$('ram').value,dir:$('dir').value})}
+  try{await invoke('play',{version:$('version').value,nick:$('nick').value,ram:+$('ram').value,dir:$('dir').value,lang})}
   catch(e){say(L('error',e))}
   $('play').disabled=false;
 };
