@@ -35,6 +35,8 @@ progress{width:100%;height:6px;appearance:none}progress::-webkit-progress-bar{ba
 <button id="skins" data-i18n="skins">Скины и плащи</button>
 <pre id="log" hidden style="max-height:240px;overflow:auto;white-space:pre-wrap;user-select:text"></pre>
 <script type="module">
+// Шансы сценариев после падения (веса: чем больше число, тем чаще)
+const FALL_SCENARIO_WEIGHTS={selfUp:70,ambulance:70,helper:70};
 const {invoke}=window.__TAURI__.core, $=id=>document.getElementById(id), say=m=>$('st').textContent=tr(String(m));
 const sys=navigator.language.slice(0,2),lang=['ru','uk','pl'].includes(localStorage.lang||sys)?localStorage.lang||sys:'ru';
 const dict=await (await fetch(`i18n/${lang}.json`)).json();
@@ -131,12 +133,118 @@ for(const [y,w] of [[360,55],[322,44],[286,32]])poly(c,'#1f7a4d',[668-w,y,668,y-
 const flakes=Array.from({length:130},()=>({x:R()*854,y:R()*480,r:R()*2+.8}));
 const people=Array.from({length:5},(_,i)=>({x:R()*854,y:405+i*13,v:(.5+R()*.6)*(i%2?1:-1),col:['#d7263d','#1f7a4d','#2b59c3','#8e44ad','#e67e22'][i]}));
 const smoke=[];let n=0;
+// ---- человечки: падения, помощь, снежок ----
+const DOUBLE_CLICK_MS=280;
+const extras=new Set(),bits=[];let jobs=[];
+const wrap=x=>(x+914)%894-20;
 function walker(p){
-  const s=Math.sin(p.x/6)*6,{x,y}=p;
-  cx.strokeStyle='#26304a';cx.lineWidth=4;cx.beginPath();cx.moveTo(x,y);cx.lineTo(x-s,y+13);cx.moveTo(x,y);cx.lineTo(x+s,y+13);cx.stroke();
-  cx.fillStyle=p.col;cx.fillRect(x-6,y-17,12,19);
-  circle(cx,x,y-23,6,'#f2c29b');poly(cx,'#d7263d',[x-7,y-26,x+7,y-26,x-Math.sign(p.v)*6,y-39]);
-  circle(cx,x-Math.sign(p.v)*6,y-39,3,'#fff');
+  if(p.hidden)return;
+  const s=p.moving?Math.sin(p.x/6)*6:0,d=Math.sign(p.v)||1;
+  cx.save();cx.translate(p.x,p.y+13-(p.lift||0));cx.rotate(p.rot||0);cx.translate(0,-13);
+  cx.strokeStyle='#26304a';cx.lineWidth=4;cx.beginPath();cx.moveTo(0,0);cx.lineTo(-s,13);cx.moveTo(0,0);cx.lineTo(s,13);cx.stroke();
+  cx.fillStyle=p.col;cx.fillRect(-6,-17,12,19);
+  const h=p.shake?Math.sin(n/2)*2:0;
+  circle(cx,h,-23,6,'#f2c29b');poly(cx,p.cap||'#d7263d',[h-7,-26,h+7,-26,h-d*6,-39]);circle(cx,h-d*6,-39,3,'#fff');
+  cx.restore();
+  if(p.mark){cx.fillStyle='#ffd166';cx.font='bold 20px sans-serif';cx.fillText(p.mark,p.x-5,p.y-24)}
+}
+function ambulance(a){
+  const {x,y}=a,on=(n>>2)%2;
+  cx.fillStyle='#fff';cx.fillRect(x-34,y-30,68,32);cx.fillStyle='#d7263d';cx.fillRect(x-4,y-26,8,20);cx.fillRect(x-10,y-20,20,8);
+  cx.fillStyle='#4cc9f0';cx.fillRect(x-30,y-25,13,11);
+  circle(cx,x-20,y+4,7,'#111');circle(cx,x+20,y+4,7,'#111');
+  cx.shadowBlur=18;
+  for(const [dx,c] of [[-12,on?'#ff1f3d':'#35101a'],[12,on?'#10204a':'#1f6bff']]){cx.shadowColor=c;circle(cx,x+dx,y-33,5,c)}
+  cx.shadowBlur=0;
+}
+function* wait(f){while(f-->0)yield}
+function* tween(o,to,f){
+  const from={};for(const k in to)from[k]=o[k]||0;
+  for(let i=1;i<=f;i++){for(const k in to)o[k]=from[k]+(to[k]-from[k])*i/f;yield}
+}
+function* selfUp(p){
+  p.mark='?';p.shake=true;yield* wait(75);p.mark='';p.shake=false;
+  yield* tween(p,{rot:0},20);
+  for(let i=0;i<30;i++){p.rot=Math.sin(i)*.12;if(i%3===0)burst(p.x,p.y-8,3);yield}
+  p.rot=0;
+}
+function* medics(p){
+  yield* wait(20);
+  const car={type:'amb',x:910,y:p.y+9},door=Math.min(p.x+80,815);
+  extras.add(car);yield* tween(car,{x:door},45);
+  const team=[-1,1].map(()=>({x:door-30,y:p.y+1,v:-1,col:'#eef5ff',cap:'#fff',moving:true}));
+  team.forEach(m=>extras.add(m));
+  for(let i=1;i<=30;i++){team.forEach((m,j)=>m.x=door-30+(p.x+(j?22:-22)-door+30)*i/30);yield}
+  team.forEach(m=>m.moving=false);yield* wait(15);
+  p.stretcher=true;yield* tween(p,{lift:12},12);
+  team.forEach(m=>{m.moving=true;m.v=1});
+  const dx=door-20-p.x;
+  for(let i=0;i<40;i++){p.x+=dx/40;team.forEach(m=>m.x+=dx/40);yield}
+  p.hidden=true;team.forEach(m=>extras.delete(m));yield* wait(20);
+  yield* tween(car,{x:930},55);extras.delete(car);
+  yield* wait(90);
+  Object.assign(p,{x:-20,rot:0,lift:0,stretcher:false,hidden:false});
+}
+function* passer(p){
+  let h=people.filter(o=>o!==p&&!o.busy).sort((a,b)=>Math.abs(a.x-p.x)-Math.abs(b.x-p.x))[0];
+  const temp=!h;
+  if(temp){h={x:890,y:p.y,v:-1,col:'#2a9d8f'};extras.add(h)}
+  h.busy=true;const homeY=h.y,side=h.x<p.x?-1:1,v=h.v;
+  h.v=-side*Math.abs(v);h.moving=true;
+  yield* tween(h,{x:p.x+side*30,y:p.y},40);
+  h.moving=false;yield* tween(h,{rot:-side*.7},12);h.mark='✋';yield* wait(15);
+  yield* tween(p,{rot:0},25);h.mark='';
+  yield* tween(h,{rot:0},12);yield* wait(10);
+  h.moving=true;h.v=v;yield* tween(h,{y:homeY},15);
+  if(temp){while(h.x>-30&&h.x<900){h.x+=h.v*1.5;yield}extras.delete(h)}
+  else h.busy=false;
+}
+const SCENARIOS={selfUp,ambulance:medics,helper:passer};
+function pick(){
+  let r=R()*Object.values(FALL_SCENARIO_WEIGHTS).reduce((a,b)=>a+b,0);
+  for(const [k,w] of Object.entries(FALL_SCENARIO_WEIGHTS))if((r-=w)<0)return SCENARIOS[k];
+  return selfUp;
+}
+function burst(x,y,c){for(let i=0;i<c;i++)bits.push({x,y,vx:R()*6-3,vy:-R()*4,a:25})}
+function* accident(p,snowball){
+  if(snowball){
+    p.moving=false;
+    const x0=p.x>600?420:870,ball={type:'ball',x:x0,y:p.y-70};extras.add(ball);
+    for(let i=1;i<=18;i++){const k=i/18;ball.x=x0+(p.x-x0)*k;ball.y=p.y-70+55*k-Math.sin(k*Math.PI)*60;yield}
+    extras.delete(ball);burst(p.x,p.y-15,24);
+  }
+  p.moving=false;
+  yield* tween(p,{rot:-(Math.sign(p.v)||1)*Math.PI/2},10);
+  burst(p.x,p.y+8,10);
+  yield* pick()(p);
+  p.moving=true;p.busy=false;
+}
+function knock(p,snowball){if(p.busy)return;p.busy=true;jobs.push(accident(p,snowball))}
+let pending=null;
+addEventListener('click',e=>{
+  if(e.target!==document.documentElement&&e.target.id!=='scene')return;
+  const x=e.clientX*854/innerWidth,y=e.clientY*480/innerHeight;
+  const p=[...people].reverse().find(o=>!o.busy&&Math.abs(o.x-x)<16&&y>o.y-42&&y<o.y+17);
+  if(!p)return;
+  if(pending&&pending.p===p){clearTimeout(pending.t);pending=null;knock(p,true);return}
+  if(pending){clearTimeout(pending.t);knock(pending.p,false)}
+  pending={p,t:setTimeout(()=>{pending=null;knock(p,false)},DOUBLE_CLICK_MS)};
+});
+function crowd(){
+  jobs=jobs.filter(j=>!j.next().done);
+  for(const p of people)if(!p.busy){p.moving=true;p.x=wrap(p.x+p.v)}
+  for(const a of [...people,...extras].sort((a,b)=>a.y-b.y)){
+    if(a.type==='amb')ambulance(a);
+    else if(a.type==='ball')circle(cx,a.x,a.y,7,'#fff');
+    else{
+      if(a.stretcher&&!a.hidden){cx.fillStyle='#d7263d';cx.fillRect(a.x-30,a.y+17-a.lift,60,4)}
+      walker(a);
+    }
+  }
+  for(let i=bits.length-1;i>=0;i--){
+    const b=bits[i];b.x+=b.vx;b.y+=b.vy;b.vy+=.3;
+    if(--b.a<0)bits.splice(i,1);else circle(cx,b.x,b.y,2,'#fff');
+  }
 }
 function frame(){
   if(document.hidden)return;n++;
@@ -149,7 +257,7 @@ function frame(){
   [[668,225],[650,272],[688,268],[640,310],[672,300],[702,312],[630,348],[668,340],[706,350]].forEach(([x,y],i)=>
     circle(cx,x,y,4,['#d7263d','#ffd166','#4cc9f0'][(i+(n>>4))%3]));
   circle(cx,668,222,7,'#ffd166');
-  for(const p of people){p.x=(p.x+p.v+894)%894;walker({...p,x:p.x-20})}
+  crowd();
   for(const f of flakes){f.y=(f.y+f.r*.6)%480;f.x=(f.x+Math.sin(f.y/30)*.4+854)%854;circle(cx,f.x,f.y,f.r,'#fff')}
 }
 frame();setInterval(frame,33);
