@@ -98,13 +98,16 @@ fn maven(name: &str) -> String {
 }
 
 #[tauri::command]
-async fn versions() -> R<Vec<String>> {
+async fn versions() -> R<Vec<(String, bool)>> {
+    // пара: версия и есть ли под неё Sodium Extra
     // только релизы, под которые есть Sodium для Fabric
     let c = http();
     let sodium = get_json(&c, "https://api.modrinth.com/v2/project/sodium/version?loaders=%5B%22fabric%22%5D").await?;
-    let ok: std::collections::HashSet<String> = arr(&sodium).iter().flat_map(|v| arr(&v["game_versions"])).map(|v| s(&v)).collect();
+    let extra = get_json(&c, "https://api.modrinth.com/v2/project/sodium-extra/version?loaders=%5B%22fabric%22%5D").await?;
+    let set = |x: &Value| -> std::collections::HashSet<String> { arr(x).iter().flat_map(|v| arr(&v["game_versions"])).map(|v| s(&v)).collect() };
+    let (ok, plus) = (set(&sodium), set(&extra));
     Ok(arr(&get_json(&c, MANIFEST).await?["versions"]).iter()
-        .filter(|v| v["type"] == "release").map(|v| s(&v["id"])).filter(|id| ok.contains(id)).collect())
+        .filter(|v| v["type"] == "release").map(|v| s(&v["id"])).filter(|id| ok.contains(id)).map(|id| { let p = plus.contains(&id); (id, p) }).collect())
 }
 #[tauri::command]
 fn auto_ram() -> u64 {
