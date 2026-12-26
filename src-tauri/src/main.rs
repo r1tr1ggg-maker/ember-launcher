@@ -434,10 +434,16 @@ async fn apply_fixes(app: AppHandle, dir: String) -> R<()> {
     Ok(())
 }
 
+#[tauri::command]
+fn open_skins() -> R<()> {
+    Command::new("explorer").arg("https://grubielauncher.com/uk/skins").spawn().map_err(e)?;
+    Ok(())
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![versions, auto_ram, play, upload, logs, open_dir, check_fixes, apply_fixes])
+        .invoke_handler(tauri::generate_handler![versions, auto_ram, play, upload, logs, open_dir, check_fixes, apply_fixes, open_skins])
         .run(tauri::generate_context!())
         .expect("tauri");
 }
