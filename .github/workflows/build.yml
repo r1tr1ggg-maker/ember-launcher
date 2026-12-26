@@ -21,10 +21,12 @@ jobs:
       - run: |
           $v = "0.1.${{ github.run_number }}"
           $dir = "src-tauri/target/release/bundle/nsis"
-          Copy-Item "$dir/*-setup.exe" Ember-setup.exe
+          Copy-Item "$dir/*-setup.exe" Mira-setup.exe
+          # РєРѕРїРёСЏ РїРѕРґ СЃС‚Р°СЂС‹Рј РёРјРµРЅРµРј, С‡С‚РѕР±С‹ СЂР°РЅРµРµ СЂРѕР·РґР°РЅРЅР°СЏ СЃСЃС‹Р»РєР° СЂР°Р±РѕС‚Р°Р»Р°
+          Copy-Item Mira-setup.exe Ember-setup.exe
           $sig = (Get-Content "$dir/*-setup.exe.sig" -Raw).Trim()
-          $url = "https://github.com/${{ github.repository }}/releases/download/v$v/Ember-setup.exe"
+          $url = "https://github.com/${{ github.repository }}/releases/download/v$v/Mira-setup.exe"
           @{ version = $v; platforms = @{ "windows-x86_64" = @{ url = $url; signature = $sig } } } | ConvertTo-Json -Depth 5 | Set-Content latest.json
-          gh release create "v$v" Ember-setup.exe latest.json --latest --title "Ember $v" --notes "Обновление"
+          gh release create "v$v" Mira-setup.exe Ember-setup.exe latest.json --latest --title "Mira $v" --notes "Mira $v"
         env:
           GH_TOKEN: ${{ github.token }}
