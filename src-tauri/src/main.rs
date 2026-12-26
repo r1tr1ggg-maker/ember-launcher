@@ -141,8 +141,29 @@ async fn upload(app: AppHandle, nick: String, kind: String, data: Vec<u8>) -> R<
     Ok(())
 }
 
+const LOW: [(&str, &str); 12] = [("renderDistance", "6"), ("simulationDistance", "5"), ("graphicsMode", "0"), ("ao", "false"),
+    ("renderClouds", "\"false\""), ("particles", "2"), ("entityShadows", "false"), ("biomeBlendRadius", "0"),
+    ("mipmapLevels", "0"), ("maxFps", "60"), ("enableVsync", "false"), ("entityDistanceScaling", "0.75")];
+/// Включает низкие настройки; при выключении возвращает прежние
+fn low_graphics(game: &Path, on: bool) -> R<()> {
+    let (file, backup) = (game.join("options.txt"), game.join("options.normal.txt"));
+    if !on && !backup.exists() { return Ok(()); }
+    let now = fs::read_to_string(&file).unwrap_or_default();
+    if on && !backup.exists() { fs::write(&backup, &now).map_err(e)?; }
+    let ours = |l: &str| LOW.iter().any(|(k, _)| l.split_once(':').map_or(false, |(a, _)| a == *k));
+    let mut lines: Vec<String> = now.lines().filter(|l| !ours(l)).map(String::from).collect();
+    if on {
+        lines.extend(LOW.iter().map(|(k, v)| format!("{k}:{v}")));
+    } else {
+        lines.extend(fs::read_to_string(&backup).map_err(e)?.lines().filter(|l| ours(l)).map(String::from));
+    }
+    fs::write(&file, lines.join("\n")).map_err(e)?;
+    if !on { fs::remove_file(backup).map_err(e)?; }
+    Ok(())
+}
+
 #[tauri::command]
-async fn play(app: AppHandle, version: String, nick: String, ram: u64, dir: String, lang: String) -> R<()> {
+async fn play(app: AppHandle, version: String, nick: String, ram: u64, dir: String, lang: String, low: bool) -> R<()> {
     let c = http();
     let root = if dir.is_empty() { app.path().app_data_dir().map_err(e)? } else { PathBuf::from(dir) };
     let game = root.join("instances").join(&version);
@@ -160,6 +181,7 @@ async fn play(app: AppHandle, version: String, nick: String, ram: u64, dir: Stri
         fs::write(&file, lines.join("\n")).map_err(e)?;
         fs::write(mark, code).map_err(e)?;
     }
+    low_graphics(&game, low)?;
     if !Path::new(r"C:\Windows\System32\vcruntime140.dll").exists() {
         status(&app, "vc", 0);
     }
